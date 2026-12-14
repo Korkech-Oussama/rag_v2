@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import List
 import uuid
 
@@ -44,3 +44,15 @@ class StudentSearchResults(BaseModel):
 class StudentSearchResultsAndAnswer(BaseModel):
 	search_results: List[MinimalAnswer]
 	k: int
+
+
+class FileRecord(BaseModel):
+	file_hash: str
+	chunk_ids: list[int] = Field(default_factory=list)
+
+class Manifest(BaseModel):
+
+	model_config = ConfigDict(extra='forbid')
+	max_chunk_size: int = Field(gt=0, le=2000)
+	version: int = 0
+	files: dict[str, FileRecord] = Field(default_factory=dict)

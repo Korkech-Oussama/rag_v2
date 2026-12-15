@@ -56,3 +56,23 @@ class Manifest(BaseModel):
 	max_chunk_size: int = Field(gt=0, le=2000)
 	version: int = 0
 	files: dict[str, FileRecord] = Field(default_factory=dict)
+
+
+class DiffResult(BaseModel):
+	added: set[str] = Field(default_factory=set)
+	modified: set[str] = Field(default_factory=set)
+	deleted: set[str] = Field(default_factory=set)
+
+	@property
+	def has_changed(self) -> bool:
+		return bool(self.added or self.modified or self.deleted)
+
+	@property
+	def to_reindex(self) -> set[str]:
+		return self.added | self.modified
+
+	@property
+	def to_delete(self) -> set[str]:
+		return self.deleted | self.modified
+
+

@@ -6,7 +6,7 @@ class RagCLI:
     def test(self):
         corp = Corpus('.')
 
-        corp.iterate_chunks()
+        corp.chunk_file()
         print("test")
         ...
 

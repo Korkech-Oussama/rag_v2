@@ -78,15 +78,15 @@ class Corpus:
 
 
 
-    # def _chunk_py(self, content: Optional[str], file_path: str) -> Iterator:
+    def _chunk_py(self, content: Optional[str], file_path: str) -> Iterator:
 
 
-    #     if not content or not file_path:
-    #         yield []
+        if not content or not file_path:
+            yield []
 
 
         
-    #     content = content.splitlines(keepends=True)
+        content = content.splitlines(keepends=True)
 
     @staticmethod
     def _build_line_starts(text: str) -> list[int]:
@@ -103,6 +103,7 @@ class Corpus:
             lines_start.append(acc)
 
         return lines_start
+    
 
 
     @staticmethod
@@ -146,11 +147,11 @@ class Corpus:
     ) -> Iterator[tuple[int, int]]:
         """Split a text slice into bounded (start, end) spans."""
 
-        if (self.max_chunk_size <= 0 or slice_end <= slice_start):
-            return
+        slice_start = max(0, slice_start)
+        slice_end = min(len(text), slice_end)
 
-        if slice_start <= 0 or slice_end <= len(text):
-            yield (0, 0)
+        if self.max_chunk_size <= 0 or slice_end <= slice_start:
+            return
 
 
         window_text = text[slice_start:slice_end]
@@ -188,20 +189,47 @@ class Corpus:
                 cursor = line_end
                 window_start = line_end
                 continue
-
+            
 
             if window_list and line_end - window_start > self.max_chunk_size:
                 window_end = window_list[-1][1]
                 if text[window_start: window_end].strip():
                     yield (window_start, window_end)
-                window_list = []
-                window_start = line_start
+                    # here the implementation of the overlap
+                    tail : list[tuple[int, int]] = []
+                    for start, end in reversed(window_list):
+                        if window_end - start <= self.overlap:
+                            tail.append((start, end))
+                        else:
+                            break
+                    tail.reverse()
+                    if (tail and tail[0][0] > window_start and 
+                        line_end - tail[0][0] <= self.max_chunk_size):
+                        window_list = tail
+                        window_start = tail[0][0]
+                    else:
+                        window_list = []
+                        window_start = line_start
+                else:
+                    window_list = []
+                    window_start = line_start
+
+
             window_list.append((line_start, line_end))
             cursor += len(line)
 
-        if window_list and text[window_start: window_end].strip():
-            yield (window_start, window_end)
-            window_list = []
+        if window_list:
+            window_end = window_list[-1][1]
+            if text[window_start: window_end].strip():
+                yield (window_start, window_end)
 
-    
+
+    def _pack_statements(
+    self,
+    text: str,
+    statements: list[ast.stmt],
+    line_starts: list[int],
+    ) -> Iterator[tuple[int, int]]:
+        """Pack AST statements into bounded (start, end) spans."""
+        ...
 

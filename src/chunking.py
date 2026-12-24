@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Tuple, Iterator, Dict, Optional
+from typing import Tuple, Iterator, Dict, Optional, TypeAlias, List
 import hashlib
 import re
 import ast
@@ -7,6 +7,16 @@ import ast
 
 
 ALLOWED_EXTENTIONS = {".py", '.md'}
+
+Bounds: TypeAlias = Iterator[Tuple[int, int]]
+ChunkInfos: TypeAlias = Iterator[Tuple[str, str, int, int]]
+
+MD_TOKEN_RE = re.compile(
+r"^ {0,3}(?:"
+r"(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)"
+r"|(?P<heading>#{1,6})(?=[ \t\r\n]|\Z)"
+r")",
+re.MULTILINE,)
 
 
 class Corpus:
@@ -59,10 +69,58 @@ class Corpus:
         return scanned
 
 
+    def _chunk_md(
+    self,
+    text: str,
+    file_path: str,
+    ) -> ChunkInfos:
+        """Chunk a Markdown file by headings while respecting code fences."""
 
 
 
-    def chunk_file(self, file_path: str) -> Iterator:
+    @staticmethod
+    def _md_sections(text: str) -> list[tuple[int, int]]:
+
+        if not text.strip():
+            return []
+
+        sections: list[tuple[int, int]] = []
+        section_start = 0
+        fence_char = "" 
+        fence_len = 0
+
+        for match in MD_TOKEN_RE.finditer(text):
+
+            fence = match.group("fence") 
+            if fence is not None:
+                rest = match.group("rest") or ""
+                if not fence_char:
+                    if fence[0] == "`" and "`" in rest:
+                        continue
+                    fence_char = fence[0]
+                    fence_len = len(fence)
+                else:
+                    if (fence[0] == fence_char 
+                        and len(fence) >= fence_len 
+                        and not rest.strip()):
+                        fence_len = 0
+                        fence_char = ""
+                continue
+
+            if not fence_char:
+                pos = match.start()
+                if pos > section_start and text[section_start: pos].strip():
+                    sections.append((section_start, pos))
+                section_start = pos
+
+        if len(text) > section_start and text[section_start:].strip():
+            sections.append((section_start, len(text)))
+
+        return sections
+
+
+
+    def chunk_file(self, file_path: str) -> ChunkInfos:
 
         content = self._read_file(file_path)
 
@@ -78,15 +136,48 @@ class Corpus:
 
 
 
-    def _chunk_py(self, content: Optional[str], file_path: str) -> Iterator:
+    def _chunk_py(
+        self,
+        text: str,
+        file_path: str,
+    ) -> ChunkInfos:
+        """Chunk a Python file using AST packing with window fallback.
 
+        Args:
+            text: Raw source text of the Python file.
+            file_path: Exact corpus-relative path string for the file.
 
-        if not content or not file_path:
-            yield []
+        Yields:
+            Tuples of (chunk_text, file_path, start_idx, end_idx).
+        """
+        if self.max_chunk_size <= 0 or not text.strip():
+            return
 
+        line_starts = self._build_line_starts(text)
+        spans: Bounds
 
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            spans = self._fallback_window(text, 0, len(text))
+        else:
+            if tree.body:
+                first_start, _ = self._node_span(tree.body[0], line_starts)
+                if first_start > 0 and text[:first_start].strip():
+                    leading_spans = self._fallback_window(
+                        text, 0, first_start
+                    )
+                    for start, end in leading_spans:
+                        yield (text[start:end], file_path, start, end)
+                spans = self._pack_statements(text, tree.body, line_starts)
+            else:
+                spans = self._fallback_window(text, 0, len(text))
+
+        for start, end in spans:
+            yield (text[start:end], file_path, start, end)
         
-        content = content.splitlines(keepends=True)
+
+
 
     @staticmethod
     def _build_line_starts(text: str) -> list[int]:
@@ -110,7 +201,7 @@ class Corpus:
     def _node_span(
         node: ast.stmt,
         line_starts: list[int],
-    ) -> tuple[int, int]:
+    ) -> Bounds:
         """Return the (start_char, end_char) span for an AST statement node."""
 
 
@@ -144,7 +235,7 @@ class Corpus:
         slice_start: int,
         slice_end: int,
 
-    ) -> Iterator[tuple[int, int]]:
+    ) -> Bounds:
         """Split a text slice into bounded (start, end) spans."""
 
         slice_start = max(0, slice_start)
@@ -229,7 +320,81 @@ class Corpus:
     text: str,
     statements: list[ast.stmt],
     line_starts: list[int],
-    ) -> Iterator[tuple[int, int]]:
+    ) -> Bounds:
         """Pack AST statements into bounded (start, end) spans."""
-        ...
+        if self.max_chunk_size <= 0 or statements is None:
+            return
+
+        buff_start: int | None = None
+        buff_end: int | None = None
+
+        for node in statements:
+
+            node_start, node_end = self._node_span(node, line_starts)
+
+            if node_end <= node_start:
+                continue
+
+            if node_end - node_start <= self.max_chunk_size:
+
+                if buff_start is None:
+                    buff_start = node_start
+                    buff_end = node_end
+                elif node_end - buff_start <= self.max_chunk_size:
+                    buff_end = node_end
+                else:
+                    if buff_end is not None and text[buff_start: buff_end].strip():
+                        yield (buff_start, buff_end)
+                    
+                    buff_start = node_start
+                    buff_end = node_end
+
+            elif node_end - node_start > self.max_chunk_size:
+
+                if buff_start is not None and buff_end is not None:
+                    if text[buff_start:buff_end].strip():
+                        yield (buff_start, buff_end)
+                
+                buff_start = None
+                buff_end = None
+                if isinstance(node, ast.ClassDef):
+                    i = 0
+                    first_method_idx: int | None = None
+                    for i, child in enumerate(node.body):
+                        if isinstance(child, (ast.ClassDef, ast.FunctionDef, 
+                                                    ast.AsyncFunctionDef)):
+                            first_method_idx = i
+                            break
+                    
+                    if first_method_idx is None:
+                        yield from self._fallback_window(text, node_start,
+                                                        node_end)
+                
+                    else:
+                        first_start, _ = self._node_span(node.body[i], line_starts)
+                    
+                        if first_start <= node_start:
+                            yield from self._fallback_window(text, node_start,
+                                                        node_end)
+                        else:
+                            if first_start - node_start  <= self.max_chunk_size:
+                                if text[node_start: first_start].strip():
+                                    yield (node_start, first_start)
+                            else:
+                                yield from self._fallback_window(text, node_start, first_start)
+
+                            yield from self._pack_statements(text, node.body[i:], line_starts)
+                else:
+                    yield from self._fallback_window(text, node_start, node_end)
+
+        if buff_start is not None and buff_end is not None:
+            if text[buff_start: buff_end].strip():
+                yield (buff_start, buff_end)
+        
+        
+
+            
+                    
+
+            
 

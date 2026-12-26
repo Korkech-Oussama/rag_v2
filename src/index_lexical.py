@@ -5,7 +5,12 @@ from typing import Self
 
 class LexicalIndex(BaseIndex):
 
-    
+    def __init__(self):
+        self.bm25 : int = 0
+        self.doc_metadata: dict = {}
+        self.next_doc_id: int = 0 
+
+
     def ingest(self, chunks: ChunkInfos) -> None:
         ...
 
@@ -18,7 +23,7 @@ class LexicalIndex(BaseIndex):
 
 
     @classmethod    
-    def load(cls, directory_) -> Self:
+    def load(cls, directory_path: str) -> Self:
         ...
 
 

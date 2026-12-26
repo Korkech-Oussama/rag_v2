@@ -6,7 +6,7 @@ class BaseIndex(ABC):
  
 
     @abstractmethod
-    def ingest(self, chunk: Iterator[Tuple[str, str, int, int]]) -> None:
+    def ingest(self, chunks: Iterator[Tuple[str, str, int, int]]) -> None:
         ...
 
 
@@ -24,3 +24,19 @@ class BaseIndex(ABC):
     @abstractmethod
     def load(cls, directory_) -> Self:
         ...
+
+
+    @abstractmethod
+    def add_chunks(self, chunks: Iterator[Tuple[str, str, int, int]]) -> List[int]:
+        ...
+
+
+    @abstractmethod
+    def delete_chunks(self, doc_ids: List[int]) -> None:
+        ...
+
+    @abstractmethod
+    def clear(self) -> None:
+        ...
+
+

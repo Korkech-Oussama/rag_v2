@@ -16,7 +16,7 @@ class Bm25:
     @staticmethod
     def tokenise(text: str) -> list[str]:
 
-        if not input or not input.strip():
+        if not text or not text.strip():
             return []
 
         tokens: list[str] = []
@@ -28,6 +28,16 @@ class Bm25:
             low = cleaned.lower()
             if len(low) >= 2:
                 tokens.append(low)
-            
+            for part in cleaned.split('_'):
+                if not part: 
+                    continue
+                sub_parts = ID_SPLIT_PATTERN.findall(part)
+                for sub_part in sub_parts:
 
-    
+                    sub_low = sub_part.lower()
+                    
+                    if len(sub_low) >= 2 and sub_low != low:
+                        tokens.append(sub_low)
+
+        return tokens
+

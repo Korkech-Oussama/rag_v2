@@ -18,8 +18,24 @@ class Bm25:
         self.b = 0.75
 
 
-    def score(self, query: str, k: int) -> float:
-        ...
+    def score(self, query: str, k: int) -> list[tuple[int, float]]:
+
+        if not self.doc_lengths or self.total_tokens == 0:
+            return []
+
+        if not query.strip() or k <= 0:
+            return []
+
+        query_tokens = self.tokenise(query)
+        if not query_tokens:
+            return []
+
+        
+
+
+
+
+
 
 
 
@@ -56,7 +72,7 @@ class Bm25:
 
 
         if doc_id in self.doc_lengths:
-            self.remove_document(doc_id, text)
+            self.remove_document(doc_id)
 
 
         tokens = self.tokenise(text)
@@ -97,7 +113,7 @@ class Bm25:
 
 
 
-
+    
 
         
 

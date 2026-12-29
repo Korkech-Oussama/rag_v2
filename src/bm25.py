@@ -1,5 +1,5 @@
 import re
-
+from collections import Counter
 
 RAW_SPAN_PATTERN = re.compile(r"[A-Za-z0-9_]+")
 ID_SPLIT_PATTERN = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
@@ -10,7 +10,17 @@ ID_SPLIT_PATTERN = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
 class Bm25:
 
     def __init__(self):
-        pass
+        self.inverted_index: dict[str, dict[int, int]] = {}
+        self.doc_lengths: dict[int, int] = {}
+        self.total_tokens: int = 0
+        self.doc_terms: dict[int, set[int]]= {}
+        self.k = 1.75
+        self.b = 0.75
+
+
+    def score(self, query: str, k: int) -> float:
+        ...
+
 
 
     @staticmethod
@@ -40,4 +50,65 @@ class Bm25:
                         tokens.append(sub_low)
 
         return tokens
+
+
+    def add_document(self, doc_id: int, text: str) -> None:
+
+
+        if doc_id in self.doc_lengths:
+            self.remove_document(doc_id, text)
+
+
+        tokens = self.tokenise(text)
+        doc_len = len(tokens)
+        freq_dict: Counter = Counter(tokens)
+
+        for token, freq in freq_dict.items():
+
+            if token not in self.inverted_index:
+                self.inverted_index[token] = {}
+            self.inverted_index[token][doc_id] = freq
+
+        self.doc_lengths[doc_id] = doc_len
+        self.doc_terms[doc_id] = set(freq_dict.keys())
+        self.total_tokens += doc_len
+
+
+    def remove_document(self , doc_id: int) -> None:
+
+        len_doc: int
+
+        len_doc = self.doc_lengths.pop(doc_id, None)
+        if len_doc is None:
+            return
+
+        self.total_tokens -= len_doc
+
+        terms = self.doc_terms.pop(doc_id, set())
+
+        for term in terms:
+            postings = self.inverted_index.get(term)
+
+            if postings is not None:
+                
+                postings.pop(doc_id, None)
+                if not postings:
+                    del self.inverted_index[term]
+
+
+
+
+
+        
+
+        
+
+
+
+
+
+            
+            
+
+
 

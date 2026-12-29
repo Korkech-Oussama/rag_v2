@@ -8,7 +8,7 @@ class LexicalIndex(BaseIndex):
     def __init__(self):
         self.bm25 : int = 0
         self.doc_metadata: dict = {}
-        self.next_doc_id: int = 0 
+        self.next_doc_id: int = 0
 
 
     def ingest(self, chunks: ChunkInfos) -> None:

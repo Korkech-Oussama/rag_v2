@@ -1,5 +1,6 @@
 import re
 from collections import Counter
+import math
 
 RAW_SPAN_PATTERN = re.compile(r"[A-Za-z0-9_]+")
 ID_SPLIT_PATTERN = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
@@ -14,7 +15,7 @@ class Bm25:
         self.doc_lengths: dict[int, int] = {}
         self.total_tokens: int = 0
         self.doc_terms: dict[int, set[int]]= {}
-        self.k = 1.75
+        self.k1 = 1.75
         self.b = 0.75
 
 
@@ -30,12 +31,25 @@ class Bm25:
         if not query_tokens:
             return []
 
-        
+        N = len(self.doc_lengths)
+        avgdl = self.total_tokens / N
+        scores: dict[int, float] = {}
+        for term in set(query_tokens):
+            postings = self.inverted_index.get(term)
+            if not postings:
+                continue
+            df = len(postings)
 
+            idf = math.log(1 + (N - df + 0.5) / (df + 0.5))
 
+            for doc_id, tf in postings.items():
+                doc_len = self.doc_lengths[doc_id]
+                length_norm = 1 - self.b + self.b * (doc_len / avgdl)
+                tf_norm = (tf * (self.k1 + 1)) / (tf + self.k1 * length_norm)
+                scores[doc_id] = scores.get(doc_id, 0.0) + idf * tf_norm
 
-
-
+        sorted_scores = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+        return sorted_scores[:k]    
 
 
 
